@@ -108,3 +108,21 @@ def active_loan(session):
             item.id for item in loan.installments
         ],
     }
+
+@pytest.fixture
+def pending_loan(session, active_loan):
+    active = session.get(Loan, active_loan["loan_id"])
+
+    loan = Loan(
+        borrower_profile_id=active.borrower_profile_id,
+        lender_id=active.lender_id,
+        principal=Decimal("10000.00"),
+        monthly_interest_rate=Decimal("2.0000"),
+        term_months=6,
+        status="pending",
+    )
+
+    session.add(loan)
+    session.commit()
+
+    return loan.id
