@@ -1,0 +1,108 @@
+
+from calendar import monthrange
+from datetime import date
+from decimal import Decimal, ROUND_HALF_UP
+
+
+CENT = Decimal("0.01")
+HUNDRED = Decimal("100")
+
+
+def money(value):
+    """Round a monetary value to two decimal places."""
+    return Decimal(str(value)).quantize(
+        CENT,
+        rounding=ROUND_HALF_UP,
+    )
+
+
+def add_months(original_date: date, months: int) -> date:
+    """Add calendar months, using the last valid day when necessary."""
+    month_index = original_date.month - 1 + months
+    year = original_date.year + month_index // 12
+    month = month_index % 12 + 1
+
+    day = min(original_date.day, monthrange(year, month)[1])
+
+    return date(year, month, day)
+
+
+def calculate_loan(
+    principal,
+    monthly_interest_rate,
+    term_months: int,
+):
+    """
+    Calculate a flat-rate loan.
+
+    monthly_interest_rate is a percentage:
+    Decimal("2") means 2% per month.
+    """
+    principal = money(principal)
+    rate = Decimal(str(monthly_interest_rate))
+    term_months = int(term_months)
+
+    if principal <= 0:
+        raise ValueError("Principal must be greater than zero.")
+
+    if rate < 0:
+        raise ValueError("Interest rate cannot be negative.")
+
+    if term_months <= 0:
+        raise ValueError("Loan term must be at least one month.")
+
+    total_interest = money(
+        principal * (rate / HUNDRED) * term_months
+    )
+    total_repayment = money(principal + total_interest)
+
+    regular_installment = money(
+        total_repayment / term_months
+    )
+
+    # Correct rounding differences in the final installment.
+    final_installment = money(
+        total_repayment
+        - regular_installment * (term_months - 1)
+    )
+
+    return {
+        "principal": principal,
+        "monthly_interest_rate": rate,
+        "term_months": term_months,
+        "total_interest": total_interest,
+        "total_repayment": total_repayment,
+        "regular_installment": regular_installment,
+        "final_installment": final_installment,
+    }
+
+
+def generate_schedule(
+    principal,
+    monthly_interest_rate,
+    term_months: int,
+    first_due_date: date,
+):
+    """Generate equal monthly installments and their due dates."""
+    loan = calculate_loan(
+        principal,
+        monthly_interest_rate,
+        term_months,
+    )
+
+    schedule = []
+
+    for number in range(1, loan["term_months"] + 1):
+        amount = (
+            loan["final_installment"]
+            if number == loan["term_months"]
+            else loan["regular_installment"]
+        )
+
+        schedule.append({
+            "installment_number": number,
+            "due_date": add_months(first_due_date, number - 1),
+            "amount_due": amount,
+        })
+
+    return schedule

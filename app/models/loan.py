@@ -1,0 +1,72 @@
+
+from datetime import datetime, timezone
+
+from app.extensions import db
+
+
+class Loan(db.Model):
+    __tablename__ = "loans"
+
+    id = db.Column(db.Integer, primary_key=True)
+
+    # Loan parties
+    borrower_profile_id = db.Column(
+        db.Integer,
+        db.ForeignKey("borrower_profiles.id"),
+        nullable=False,
+        index=True,
+    )
+    lender_id = db.Column(
+        db.Integer,
+        db.ForeignKey("lenders.id"),
+        nullable=False,
+        index=True,
+    )
+
+    # Agreed loan terms
+    principal = db.Column(db.Numeric(12, 2), nullable=False)
+    monthly_interest_rate = db.Column(db.Numeric(7, 4), nullable=False)
+    term_months = db.Column(db.Integer, nullable=False)
+
+    # Loan lifecycle
+    status = db.Column(
+        db.String(20),
+        nullable=False,
+        default="pending",
+        index=True,
+    )
+    rejection_reason = db.Column(db.Text, nullable=True)
+
+    # Important dates
+    approved_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    disbursed_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    completed_at = db.Column(db.DateTime(timezone=True), nullable=True)
+
+    created_at = db.Column(
+        db.DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc),
+    )
+
+    # Relationships
+    borrower = db.relationship("BorrowerProfile")
+    lender = db.relationship("Lender")
+
+    installments = db.relationship(
+        "Installment",
+        back_populates="loan",
+        cascade="all, delete-orphan",
+        order_by="Installment.installment_number",
+    )
+    disbursement = db.relationship(
+        "Disbursement",
+        back_populates="loan",
+        uselist=False,
+    )
+    payments = db.relationship(
+        "Payment",
+        back_populates="loan",
+    )
+
+    def __repr__(self):
+        return f"<Loan id={self.id} status={self.status}>"

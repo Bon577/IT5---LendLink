@@ -1,7 +1,20 @@
-from app import models  # noqa: F401
 
 from app.models.user import User
 from app.models.lender import Lender
 from app.models.borrower import BorrowerProfile
+from app.models.loan import Loan
+from app.models.installment import Installment
+from app.models.disbursement import Disbursement
+from app.models.payment import Payment
+from app.models.payment_allocation import PaymentAllocation
 
-__all__ = ["User", "Lender", "BorrowerProfile"]
+__all__ = [
+    "User",
+    "Lender",
+    "BorrowerProfile",
+    "Loan",
+    "Installment",
+    "Disbursement",
+    "Payment",
+    "PaymentAllocation",
+]

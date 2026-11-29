@@ -1,12 +1,18 @@
 from flask import Flask, render_template
+
 from config import Config
 from app.extensions import db, migrate, login_manager
 import app.models  # noqa: F401
 
+
 @login_manager.user_loader
 def load_user(user_id):
-    # User model will be connected when we create the models.
-    return None
+    from app.models import User
+
+    try:
+        return db.session.get(User, int(user_id))
+    except (TypeError, ValueError):
+        return None
 
 
 def create_app(config_class=Config):
