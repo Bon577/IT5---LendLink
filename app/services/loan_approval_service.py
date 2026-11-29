@@ -7,10 +7,12 @@ from sqlalchemy import select
 from app.extensions import db
 from app.models import Loan, Installment
 from app.services.loan_calculator import generate_schedule
+from app.services.authorization_service import require_lender_access
 
 
 def approve_loan(
     loan_id: int,
+    actor_user_id: int,
     approved_principal,
     monthly_interest_rate,
     term_months: int,
@@ -26,6 +28,9 @@ def approve_loan(
         if loan is None:
             raise ValueError("Loan not found.")
 
+        # Only the lender's owner may approve this loan.
+        require_lender_access(actor_user_id, loan.lender_id)
+
         if loan.status != "pending":
             raise ValueError("Only pending loans can be approved.")
 
@@ -36,16 +41,27 @@ def approve_loan(
             raise ValueError("Principal must be a positive amount.")
 
         if not rate.is_finite() or rate < 0:
-            raise ValueError("Monthly interest rate cannot be negative.")
+            raise ValueError(
+                "Monthly interest rate cannot be negative."
+            )
 
-        if isinstance(term_months, bool) or not isinstance(term_months, int):
-            raise ValueError("Loan term must be a whole number of months.")
+        if isinstance(term_months, bool) or not isinstance(
+            term_months, int
+        ):
+            raise ValueError(
+                "Loan term must be a whole number of months."
+            )
 
         if term_months <= 0:
             raise ValueError("Loan term must be at least one month.")
 
-        if not isinstance(first_due_date, date) or isinstance(first_due_date, datetime):
-            raise ValueError("First due date must be a date, not a datetime.")
+        if (
+            not isinstance(first_due_date, date)
+            or isinstance(first_due_date, datetime)
+        ):
+            raise ValueError(
+                "First due date must be a date, not a datetime."
+            )
 
         if loan.installments:
             raise ValueError("A repayment schedule already exists.")

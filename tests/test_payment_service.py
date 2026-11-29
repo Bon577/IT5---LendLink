@@ -4,13 +4,13 @@ from decimal import Decimal
 
 import pytest
 
+from app.extensions import db
 from app.models import (
     User,
     Lender,
     BorrowerProfile,
     Loan,
     Installment,
-    Disbursement,
     Payment,
     PaymentAllocation,
 )
@@ -19,7 +19,7 @@ from app.services.payment_service import record_payment
 
 @pytest.fixture
 def active_loan(session):
-    user = User(email="staff@example.com")
+    user = User(email="owner@example.com", role="owner")
     user.set_password("test-password")
 
     session.add(user)
@@ -168,3 +168,35 @@ def test_full_payment_completes_loan(session, active_loan):
         session.get(Installment, installment_id).status == "paid"
         for installment_id in installment_ids
     )
+
+
+def test_other_user_cannot_record_payment(session, active_loan):
+    loan_id, owner_user_id, installment_ids = active_loan
+
+    unauthorized_user = User(
+        email="unauthorized-payment@example.com",
+        role="borrower",
+    )
+    unauthorized_user.set_password("test-password")
+    db.session.add(unauthorized_user)
+    db.session.commit()
+
+    with pytest.raises(PermissionError, match="not authorized"):
+        record_payment(
+            loan_id=loan_id,
+            amount="400.00",
+            payment_date=date(2026, 1, 10),
+            recorded_by_user_id=unauthorized_user.id,
+        )
+
+    session.expire_all()
+
+    loan = session.get(Loan, loan_id)
+    assert loan.status == "active"
+
+    for installment_id in installment_ids:
+        installment = session.get(Installment, installment_id)
+        assert installment.amount_paid == Decimal("0.00")
+
+    assert session.query(Payment).count() == 0
+    assert session.query(PaymentAllocation).count() == 0

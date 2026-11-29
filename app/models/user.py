@@ -10,11 +10,24 @@ from app.extensions import db
 class User(UserMixin, db.Model):
     __tablename__ = "users"
 
+    ROLE_BORROWER = "borrower"
+    ROLE_OWNER = "owner"
+    VALID_ROLES = {ROLE_BORROWER, ROLE_OWNER}
+
     id = db.Column(db.Integer, primary_key=True)
-    email = db.Column(db.String(255), unique=True, nullable=False, index=True)
+    email = db.Column(
+        db.String(255),
+        unique=True,
+        nullable=False,
+        index=True,
+    )
     password_hash = db.Column(db.String(255), nullable=False)
 
-    role = db.Column(db.String(30), nullable=False, default="borrower")
+    role = db.Column(
+        db.String(30),
+        nullable=False,
+        default=ROLE_BORROWER,
+    )
     is_active = db.Column(db.Boolean, nullable=False, default=True)
     created_at = db.Column(
         db.DateTime(timezone=True),
@@ -38,6 +51,9 @@ class User(UserMixin, db.Model):
 
     def check_password(self, password):
         return check_password_hash(self.password_hash, password)
+
+    def has_role(self, role):
+        return self.role == role
 
     def get_id(self):
         return str(self.id)

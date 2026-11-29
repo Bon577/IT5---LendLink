@@ -4,15 +4,12 @@ from decimal import Decimal
 
 import pytest
 
-from app.models import Installment, Loan
+from app.models import Installment, Loan, User
 from app.services.loan_approval_service import approve_loan
 
 
 @pytest.fixture
 def pending_loan(session, active_loan):
-    # Reuse the existing test data, but create a separate pending loan.
-    from app.models import BorrowerProfile
-
     active = session.get(Loan, active_loan["loan_id"])
 
     loan = Loan(
@@ -29,9 +26,12 @@ def pending_loan(session, active_loan):
     return loan.id
 
 
-def test_approval_creates_repayment_schedule(session, pending_loan):
+def test_approval_creates_repayment_schedule(
+    session, pending_loan, active_loan
+):
     loan = approve_loan(
         loan_id=pending_loan,
+        actor_user_id=active_loan["staff_user_id"],
         approved_principal=Decimal("10000.00"),
         monthly_interest_rate=Decimal("2"),
         term_months=6,
@@ -61,9 +61,12 @@ def test_approval_creates_repayment_schedule(session, pending_loan):
     ) == Decimal("11200.00")
 
 
-def test_cannot_approve_same_loan_twice(pending_loan):
+def test_cannot_approve_same_loan_twice(
+    pending_loan, active_loan
+):
     approve_loan(
         loan_id=pending_loan,
+        actor_user_id=active_loan["staff_user_id"],
         approved_principal=Decimal("10000.00"),
         monthly_interest_rate=Decimal("2"),
         term_months=6,
@@ -73,6 +76,7 @@ def test_cannot_approve_same_loan_twice(pending_loan):
     with pytest.raises(ValueError, match="Only pending loans"):
         approve_loan(
             loan_id=pending_loan,
+            actor_user_id=active_loan["staff_user_id"],
             approved_principal=Decimal("10000.00"),
             monthly_interest_rate=Decimal("2"),
             term_months=6,
@@ -81,11 +85,12 @@ def test_cannot_approve_same_loan_twice(pending_loan):
 
 
 def test_invalid_principal_does_not_approve_loan(
-    session, pending_loan
+    session, pending_loan, active_loan
 ):
     with pytest.raises(ValueError, match="Principal"):
         approve_loan(
             loan_id=pending_loan,
+            actor_user_id=active_loan["staff_user_id"],
             approved_principal=0,
             monthly_interest_rate=Decimal("2"),
             term_months=6,
@@ -98,6 +103,40 @@ def test_invalid_principal_does_not_approve_loan(
     assert loan.status == "pending"
     assert loan.approved_at is None
 
+    assert (
+        session.query(Installment)
+        .filter_by(loan_id=pending_loan)
+        .count()
+        == 0
+    )
+
+
+def test_other_user_cannot_approve_loan(
+    session, pending_loan, active_loan
+):
+    other_user = User(
+        email="unauthorized-approval@example.com",
+        password_hash="test-hash",
+        role="borrower",
+    )
+    session.add(other_user)
+    session.commit()
+
+    with pytest.raises(PermissionError, match="not authorized"):
+        approve_loan(
+            loan_id=pending_loan,
+            actor_user_id=other_user.id,
+            approved_principal=Decimal("10000.00"),
+            monthly_interest_rate=Decimal("2"),
+            term_months=6,
+            first_due_date=date(2026, 12, 31),
+        )
+
+    session.expire_all()
+    loan = session.get(Loan, pending_loan)
+
+    assert loan.status == "pending"
+    assert loan.approved_at is None
     assert (
         session.query(Installment)
         .filter_by(loan_id=pending_loan)

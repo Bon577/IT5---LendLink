@@ -1,11 +1,12 @@
 
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 
 from sqlalchemy import select
 
 from app.extensions import db
 from app.models import Loan, Installment, Payment, PaymentAllocation
+from app.services.authorization_service import require_lender_access
 
 
 CENT = Decimal("0.01")
@@ -35,16 +36,26 @@ def record_payment(
         if loan is None:
             raise ValueError("Loan not found.")
 
+        if recorded_by_user_id is None:
+            raise ValueError("The recording user is required.")
+
+        require_lender_access(recorded_by_user_id, loan.lender_id)
+
         if loan.status != "active":
-            raise ValueError("Payments can only be recorded for active loans.")
+            raise ValueError(
+                "Payments can only be recorded for active loans."
+            )
 
         payment_amount = money(amount)
 
         if not payment_amount.is_finite() or payment_amount <= 0:
             raise ValueError("Payment amount must be positive.")
 
-        if recorded_by_user_id is None:
-            raise ValueError("The recording user is required.")
+        if (
+            not isinstance(payment_date, date)
+            or isinstance(payment_date, datetime)
+        ):
+            raise ValueError("A valid payment date is required.")
 
         installments = db.session.execute(
             select(Installment)
@@ -57,7 +68,9 @@ def record_payment(
         ).scalars().all()
 
         if not installments:
-            raise ValueError("No repayment schedule exists for this loan.")
+            raise ValueError(
+                "No repayment schedule exists for this loan."
+            )
 
         outstanding = sum(
             (
@@ -71,9 +84,6 @@ def record_payment(
             raise ValueError(
                 f"Payment exceeds the outstanding balance of {outstanding}."
             )
-
-        if not isinstance(payment_date, date):
-            raise ValueError("A valid payment date is required.")
 
         if reference_number is not None:
             reference_number = reference_number.strip() or None
@@ -106,12 +116,13 @@ def record_payment(
 
             allocated = min(remaining, balance)
 
-            allocation = PaymentAllocation(
-                payment_id=payment.id,
-                installment_id=installment.id,
-                amount=allocated,
+            db.session.add(
+                PaymentAllocation(
+                    payment_id=payment.id,
+                    installment_id=installment.id,
+                    amount=allocated,
+                )
             )
-            db.session.add(allocation)
 
             installment.amount_paid = money(
                 money(installment.amount_paid) + allocated

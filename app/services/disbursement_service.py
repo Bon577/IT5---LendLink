@@ -1,11 +1,12 @@
 
-from datetime import datetime, timezone
+from datetime import datetime
 from decimal import Decimal
 
 from sqlalchemy import select
 
 from app.extensions import db
 from app.models import Loan, Disbursement
+from app.services.authorization_service import require_lender_access
 
 
 def record_disbursement(
@@ -26,6 +27,11 @@ def record_disbursement(
 
         if loan is None:
             raise ValueError("Loan not found.")
+
+        if recorded_by_user_id is None:
+            raise ValueError("The recording user is required.")
+
+        require_lender_access(recorded_by_user_id, loan.lender_id)
 
         if loan.status != "approved":
             raise ValueError("Only approved loans can be disbursed.")
@@ -48,11 +54,14 @@ def record_disbursement(
                 "Disbursement amount must equal the approved loan principal."
             )
 
-        if disbursed_at.tzinfo is None or disbursed_at.utcoffset() is None:
-            raise ValueError("Disbursement date must include a timezone.")
-
-        if recorded_by_user_id is None:
-            raise ValueError("The recording user is required.")
+        if (
+            not isinstance(disbursed_at, datetime)
+            or disbursed_at.tzinfo is None
+            or disbursed_at.utcoffset() is None
+        ):
+            raise ValueError(
+                "Disbursement date must include a timezone."
+            )
 
         if reference_number is not None:
             reference_number = reference_number.strip() or None
@@ -70,8 +79,8 @@ def record_disbursement(
 
         db.session.add(disbursement)
         db.session.flush()
-
         db.session.commit()
+
         return disbursement
 
     except Exception:
